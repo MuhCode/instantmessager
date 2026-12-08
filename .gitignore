@@ -1,0 +1,15 @@
+# Compiled bytecode
+out/
+*.class
+*.jar
+
+# Downloaded files (keep the empty folder)
+downloads/*
+!downloads/.gitkeep
+
+# OS & IDE files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.iml
