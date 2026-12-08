@@ -4,9 +4,13 @@ import com.teamchat.common.Packet;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Cursor;
 import java.awt.Dimension;
+import java.awt.FlowLayout;
 import java.awt.Font;
-import java.awt.GridLayout;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.Insets;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.io.BufferedReader;
@@ -23,6 +27,7 @@ import javax.swing.DefaultListCellRenderer;
 import javax.swing.DefaultListModel;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
+import javax.swing.JDialog;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
@@ -30,15 +35,23 @@ import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPasswordField;
+import javax.swing.JProgressBar;
 import javax.swing.JScrollPane;
-import javax.swing.JTextArea;
 import javax.swing.JTextField;
+import javax.swing.JTextPane;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
+import javax.swing.UnsupportedLookAndFeelException;
+import javax.swing.border.Border;
+import javax.swing.text.BadLocationException;
+import javax.swing.text.Style;
+import javax.swing.text.StyleConstants;
+import javax.swing.text.StyledDocument;
 
 /**
- * Client launcher. Opens the Swing desktop GUI by default, or runs in
- * terminal mode when passed --cli (useful for quick local/headless tests).
+ * Client launcher. Opens the dark-mode Swing desktop GUI by default, or runs
+ * in terminal mode when passed --cli (useful for quick local/headless tests).
  */
 public final class ClientUI {
 
@@ -55,105 +68,205 @@ public final class ClientUI {
             new CliRunner(args).run();
             return;
         }
-        SwingUtilities.invokeLater(() -> new SwingWindow().start());
+        SwingUtilities.invokeLater(() -> {
+            applyCrossPlatformLaf();
+            new SwingWindow().start();
+        });
+    }
+
+    // Cross-platform Metal LAF lets custom dark button/bar colors render consistently on Windows & macOS.
+    private static void applyCrossPlatformLaf() {
+        try {
+            UIManager.setLookAndFeel(UIManager.getCrossPlatformLookAndFeelClassName());
+        } catch (ClassNotFoundException | InstantiationException
+                | IllegalAccessException | UnsupportedLookAndFeelException ignored) {
+            // Fall back to default look-and-feel if unavailable.
+        }
     }
 
     private static String timestamp() {
         return "[" + LocalTime.now().format(TIME_FMT) + "] ";
     }
 
+    private static final class Theme {
+        static final Color BG_DARKEST = new Color(30, 31, 34);
+        static final Color BG_DARK = new Color(43, 45, 49);
+        static final Color BG_MAIN = new Color(49, 51, 56);
+        static final Color BG_SELECT = new Color(64, 66, 73);
+        static final Color BORDER = new Color(63, 65, 71);
+        static final Color TEXT_PRIMARY = new Color(242, 243, 245);
+        static final Color TEXT_MUTED = new Color(148, 155, 164);
+        static final Color ACCENT_BLUE = new Color(88, 101, 242);
+        static final Color ACCENT_GREEN = new Color(35, 165, 90);
+        static final Color ACCENT_AMBER = new Color(240, 178, 50);
+        static final Color ACCENT_RED = new Color(242, 63, 66);
+
+        static final Font UI_FONT = new Font("SansSerif", Font.PLAIN, 13);
+        static final Font UI_BOLD = new Font("SansSerif", Font.BOLD, 13);
+        static final Font TITLE_FONT = new Font("SansSerif", Font.BOLD, 17);
+        static final Font SMALL_BOLD = new Font("SansSerif", Font.BOLD, 11);
+
+        static Border inputBorder() {
+            return BorderFactory.createCompoundBorder(
+                    BorderFactory.createLineBorder(BORDER, 1),
+                    BorderFactory.createEmptyBorder(6, 10, 6, 10));
+        }
+
+        static void styleField(JTextField field) {
+            field.setBackground(BG_DARKEST);
+            field.setForeground(TEXT_PRIMARY);
+            field.setCaretColor(TEXT_PRIMARY);
+            field.setFont(UI_FONT);
+            field.setBorder(inputBorder());
+        }
+
+        static JButton createButton(String text, Color bg) {
+            JButton btn = new JButton(text);
+            btn.setBackground(bg);
+            btn.setForeground(TEXT_PRIMARY);
+            btn.setFont(UI_BOLD);
+            btn.setFocusPainted(false);
+            btn.setBorderPainted(false);
+            btn.setOpaque(true);
+            btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            btn.setBorder(BorderFactory.createEmptyBorder(8, 14, 8, 14));
+            return btn;
+        }
+    }
+
     private static final class SwingWindow implements ChatClient.ClientListener {
 
-        private static final Color ONLINE_GREEN = new Color(0, 128, 0);
-        private static final Color OFFLINE_GRAY = new Color(120, 120, 120);
-
-        private final JFrame frame = new JFrame("TeamChat Instant Messenger");
+        private final JFrame frame = new JFrame("TeamChat");
         private final DefaultListModel<Packet.UserStatus> rosterModel = new DefaultListModel<>();
         private final JList<Packet.UserStatus> rosterList = new JList<>(rosterModel);
-        private final JTextArea chatLog = new JTextArea();
-        private final JLabel statusLabel = new JLabel("Connected");
+        private final JTextPane chatPane = new JTextPane();
+        private final JLabel headerUserLabel = new JLabel();
+        private final JLabel headerServerLabel = new JLabel();
+        private final JLabel headerOnlineLabel = new JLabel("0 online");
+        private final JLabel statusLabel = new JLabel("Ready");
+        private final JProgressBar transferBar = new JProgressBar(0, 100);
         private final JComboBox<String> recipientBox = new JComboBox<>();
         private final JTextField messageField = new JTextField();
+
         private ChatClient client;
+        private String connectedEndpoint = "";
 
         void start() {
-            if (!promptAndLogin()) {
+            LoginDialog dialog = new LoginDialog(this);
+            dialog.setVisible(true);
+            if (dialog.authenticatedClient == null) {
                 return;
             }
+            this.client = dialog.authenticatedClient;
+            this.connectedEndpoint = dialog.endpoint;
+            initStyles();
             buildFrame();
+            appendStyled("SYSTEM", dialog.welcomeMessage, Theme.TEXT_MUTED, true);
             frame.setVisible(true);
+            messageField.requestFocusInWindow();
         }
 
-        private boolean promptAndLogin() {
-            JTextField host = new JTextField(DEFAULT_HOST);
-            JTextField port = new JTextField(String.valueOf(DEFAULT_PORT));
-            JTextField user = new JTextField();
-            JPasswordField pass = new JPasswordField();
-            JPanel panel = new JPanel(new GridLayout(0, 2, 6, 6));
-            panel.add(new JLabel("Server Host:")); panel.add(host);
-            panel.add(new JLabel("Port:"));        panel.add(port);
-            panel.add(new JLabel("Username:"));    panel.add(user);
-            panel.add(new JLabel("Password:"));    panel.add(pass);
-
-            while (JOptionPane.showConfirmDialog(
-                    null, panel, "TeamChat Login", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE)
-                    == JOptionPane.OK_OPTION) {
-                if (tryConnect(host.getText(), port.getText(), user.getText(), new String(pass.getPassword()))) {
-                    return true;
-                }
-            }
-            return false;
+        private void initStyles() {
+            StyledDocument doc = chatPane.getStyledDocument();
+            addStyle(doc, "TIME", Theme.TEXT_MUTED, false, false);
+            addStyle(doc, "TEXT", Theme.TEXT_PRIMARY, false, false);
+            addStyle(doc, "OUT", Theme.ACCENT_BLUE, true, false);
+            addStyle(doc, "IN", Theme.ACCENT_GREEN, true, false);
+            addStyle(doc, "FILE", Theme.ACCENT_AMBER, true, false);
+            addStyle(doc, "ERR", Theme.ACCENT_RED, true, false);
+            addStyle(doc, "SYS", Theme.TEXT_MUTED, false, true);
         }
 
-        private boolean tryConnect(String host, String rawPort, String user, String pass) {
-            try {
-                ChatClient candidate = new ChatClient(DEFAULT_DOWNLOADS, this);
-                candidate.connect(host.trim(), Integer.parseInt(rawPort.trim()));
-                ChatClient.LoginResult result = candidate.login(user.trim(), pass);
-                if (!result.success()) {
-                    candidate.disconnect();
-                    JOptionPane.showMessageDialog(null, result.message(), "Login Failed", JOptionPane.ERROR_MESSAGE);
-                    return false;
-                }
-                client = candidate;
-                appendLog(result.message());
-                return true;
-            } catch (IOException | NumberFormatException err) {
-                JOptionPane.showMessageDialog(null, "Connection error: " + err.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
-                return false;
-            }
+        private void addStyle(StyledDocument doc, String name, Color color, boolean bold, boolean italic) {
+            Style style = doc.addStyle(name, null);
+            StyleConstants.setForeground(style, color);
+            StyleConstants.setBold(style, bold);
+            StyleConstants.setItalic(style, italic);
+            StyleConstants.setFontFamily(style, "SansSerif");
+            StyleConstants.setFontSize(style, 13);
         }
 
         private void buildFrame() {
-            frame.setTitle("TeamChat - " + client.getUsername());
-            frame.setSize(780, 520);
-            frame.setMinimumSize(new Dimension(600, 400));
+            frame.setTitle("TeamChat — " + client.getUsername());
+            frame.setSize(860, 560);
+            frame.setMinimumSize(new Dimension(660, 440));
             frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+            frame.getContentPane().setBackground(Theme.BG_DARKEST);
+            frame.setLayout(new BorderLayout());
             frame.addWindowListener(new WindowAdapter() {
                 @Override
                 public void windowClosing(WindowEvent e) {
                     client.disconnect();
                 }
             });
-            frame.setLayout(new BorderLayout(8, 8));
+            frame.add(buildHeaderBar(), BorderLayout.NORTH);
             frame.add(buildSidebar(), BorderLayout.WEST);
             frame.add(buildCenterPanel(), BorderLayout.CENTER);
-            frame.add(buildBottomBar(), BorderLayout.SOUTH);
             frame.setLocationRelativeTo(null);
         }
 
-        private JScrollPane buildSidebar() {
+        private JPanel buildHeaderBar() {
+            JPanel header = new JPanel(new BorderLayout(12, 0));
+            header.setBackground(Theme.BG_DARKEST);
+            header.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createMatteBorder(0, 0, 1, 0, Theme.BORDER),
+                    BorderFactory.createEmptyBorder(10, 16, 10, 16)));
+
+            JLabel title = new JLabel("TeamChat");
+            title.setFont(Theme.TITLE_FONT);
+            title.setForeground(Theme.TEXT_PRIMARY);
+
+            headerUserLabel.setText("● " + client.getUsername());
+            headerUserLabel.setFont(Theme.UI_BOLD);
+            headerUserLabel.setForeground(Theme.ACCENT_GREEN);
+
+            headerServerLabel.setText("Server: " + connectedEndpoint);
+            headerServerLabel.setFont(Theme.UI_FONT);
+            headerServerLabel.setForeground(Theme.TEXT_MUTED);
+
+            headerOnlineLabel.setFont(Theme.UI_BOLD);
+            headerOnlineLabel.setForeground(Theme.TEXT_PRIMARY);
+
+            JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 14, 0));
+            right.setOpaque(false);
+            right.add(headerServerLabel);
+            right.add(headerOnlineLabel);
+            right.add(headerUserLabel);
+
+            header.add(title, BorderLayout.WEST);
+            header.add(right, BorderLayout.EAST);
+            return header;
+        }
+
+        private JPanel buildSidebar() {
+            JPanel sidebar = new JPanel(new BorderLayout(0, 6));
+            sidebar.setPreferredSize(new Dimension(210, 0));
+            sidebar.setBackground(Theme.BG_DARK);
+            sidebar.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, Theme.BORDER));
+
+            JLabel label = new JLabel("DIRECT MESSAGES");
+            label.setFont(Theme.SMALL_BOLD);
+            label.setForeground(Theme.TEXT_MUTED);
+            label.setBorder(BorderFactory.createEmptyBorder(12, 14, 4, 14));
+
+            rosterList.setBackground(Theme.BG_DARK);
+            rosterList.setSelectionBackground(Theme.BG_SELECT);
+            rosterList.setSelectionForeground(Theme.TEXT_PRIMARY);
             rosterList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-            rosterList.setCellRenderer(new RosterRenderer());
+            rosterList.setCellRenderer(new RosterRenderer(client.getUsername()));
             rosterList.addListSelectionListener(e -> {
                 if (!e.getValueIsAdjusting()) {
                     selectClickedRecipient();
                 }
             });
+
             JScrollPane scroll = new JScrollPane(rosterList);
-            scroll.setPreferredSize(new Dimension(190, 0));
-            scroll.setBorder(BorderFactory.createTitledBorder("Users"));
-            return scroll;
+            scroll.setBorder(BorderFactory.createEmptyBorder());
+            scroll.getViewport().setBackground(Theme.BG_DARK);
+
+            sidebar.add(label, BorderLayout.NORTH);
+            sidebar.add(scroll, BorderLayout.CENTER);
+            return sidebar;
         }
 
         private void selectClickedRecipient() {
@@ -164,35 +277,75 @@ public final class ClientUI {
         }
 
         private JPanel buildCenterPanel() {
-            chatLog.setEditable(false);
-            chatLog.setLineWrap(true);
-            chatLog.setWrapStyleWord(true);
-            chatLog.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
-            statusLabel.setBorder(BorderFactory.createEmptyBorder(2, 6, 2, 6));
-            JPanel center = new JPanel(new BorderLayout(4, 4));
-            center.add(new JScrollPane(chatLog), BorderLayout.CENTER);
-            center.add(statusLabel, BorderLayout.SOUTH);
+            chatPane.setEditable(false);
+            chatPane.setBackground(Theme.BG_MAIN);
+            chatPane.setBorder(BorderFactory.createEmptyBorder(10, 14, 10, 14));
+
+            JScrollPane scroll = new JScrollPane(chatPane);
+            scroll.setBorder(BorderFactory.createEmptyBorder());
+            scroll.getViewport().setBackground(Theme.BG_MAIN);
+
+            JPanel southStack = new JPanel(new BorderLayout());
+            southStack.setBackground(Theme.BG_DARK);
+            southStack.add(buildStatusBar(), BorderLayout.NORTH);
+            southStack.add(buildInputBar(), BorderLayout.SOUTH);
+
+            JPanel center = new JPanel(new BorderLayout());
+            center.setBackground(Theme.BG_MAIN);
+            center.add(scroll, BorderLayout.CENTER);
+            center.add(southStack, BorderLayout.SOUTH);
             return center;
         }
 
-        private JPanel buildBottomBar() {
-            JButton sendBtn = new JButton("Send");
-            JButton fileBtn = new JButton("Send File...");
-            sendBtn.addActionListener(e -> onSendMessage());
+        private JPanel buildStatusBar() {
+            JPanel bar = new JPanel(new BorderLayout(10, 0));
+            bar.setBackground(Theme.BG_DARK);
+            bar.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createMatteBorder(1, 0, 0, 0, Theme.BORDER),
+                    BorderFactory.createEmptyBorder(6, 12, 4, 12)));
+
+            statusLabel.setFont(Theme.SMALL_BOLD);
+            statusLabel.setForeground(Theme.TEXT_MUTED);
+
+            transferBar.setPreferredSize(new Dimension(180, 16));
+            transferBar.setBackground(Theme.BG_DARKEST);
+            transferBar.setForeground(Theme.ACCENT_BLUE);
+            transferBar.setBorder(BorderFactory.createLineBorder(Theme.BORDER, 1));
+            transferBar.setStringPainted(true);
+            transferBar.setString("");
+            transferBar.setVisible(false);
+
+            bar.add(statusLabel, BorderLayout.WEST);
+            bar.add(transferBar, BorderLayout.EAST);
+            return bar;
+        }
+
+        private JPanel buildInputBar() {
+            recipientBox.setPreferredSize(new Dimension(125, 34));
+            recipientBox.setBackground(Theme.BG_DARKEST);
+            recipientBox.setForeground(Theme.TEXT_PRIMARY);
+            recipientBox.setFont(Theme.UI_BOLD);
+
+            Theme.styleField(messageField);
             messageField.addActionListener(e -> onSendMessage());
+
+            JButton sendBtn = Theme.createButton("Send", Theme.ACCENT_BLUE);
+            JButton fileBtn = Theme.createButton("Send File", Theme.BG_SELECT);
+            sendBtn.addActionListener(e -> onSendMessage());
             fileBtn.addActionListener(e -> onSendFile());
 
-            recipientBox.setPreferredSize(new Dimension(120, 28));
-            JPanel buttons = new JPanel(new GridLayout(1, 2, 4, 0));
+            JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+            buttons.setOpaque(false);
             buttons.add(sendBtn);
             buttons.add(fileBtn);
 
-            JPanel bottom = new JPanel(new BorderLayout(6, 0));
-            bottom.setBorder(BorderFactory.createEmptyBorder(0, 8, 8, 8));
-            bottom.add(recipientBox, BorderLayout.WEST);
-            bottom.add(messageField, BorderLayout.CENTER);
-            bottom.add(buttons, BorderLayout.EAST);
-            return bottom;
+            JPanel bar = new JPanel(new BorderLayout(8, 0));
+            bar.setBackground(Theme.BG_DARK);
+            bar.setBorder(BorderFactory.createEmptyBorder(6, 12, 12, 12));
+            bar.add(recipientBox, BorderLayout.WEST);
+            bar.add(messageField, BorderLayout.CENTER);
+            bar.add(buttons, BorderLayout.EAST);
+            return bar;
         }
 
         private void onSendMessage() {
@@ -203,10 +356,10 @@ public final class ClientUI {
             }
             try {
                 client.sendChat(recipient, text);
-                appendLog("[To " + recipient + "] " + text);
+                appendTagLine("OUT", "You -> " + recipient + ": ", text);
                 messageField.setText("");
             } catch (IOException | IllegalArgumentException err) {
-                appendLog("[ERROR] " + err.getMessage());
+                appendTagLine("ERR", "[ERROR] ", err.getMessage());
             }
         }
 
@@ -219,19 +372,37 @@ public final class ClientUI {
             JFileChooser chooser = new JFileChooser();
             if (chooser.showOpenDialog(frame) == JFileChooser.APPROVE_OPTION) {
                 Path file = chooser.getSelectedFile().toPath();
-                appendLog("[FILE] Sending '" + file.getFileName() + "' to " + recipient + "...");
+                appendTagLine("FILE", "[FILE] ", "Sending '" + file.getFileName() + "' to " + recipient + "...");
                 client.sendFileAsync(file, recipient);
             }
         }
 
-        private void appendLog(String line) {
-            chatLog.append(timestamp() + line + "\n");
-            chatLog.setCaretPosition(chatLog.getDocument().getLength());
+        private void appendTagLine(String tagStyle, String tag, String body) {
+            StyledDocument doc = chatPane.getStyledDocument();
+            try {
+                doc.insertString(doc.getLength(), timestamp(), doc.getStyle("TIME"));
+                doc.insertString(doc.getLength(), tag, doc.getStyle(tagStyle));
+                doc.insertString(doc.getLength(), body + "\n", doc.getStyle("TEXT"));
+                chatPane.setCaretPosition(doc.getLength());
+            } catch (BadLocationException ignored) {
+                // Inserting at doc.getLength() is always a valid offset.
+            }
+        }
+
+        private void appendStyled(String tag, String text, Color ignoredColor, boolean system) {
+            StyledDocument doc = chatPane.getStyledDocument();
+            try {
+                doc.insertString(doc.getLength(), timestamp(), doc.getStyle("TIME"));
+                doc.insertString(doc.getLength(), text + "\n", doc.getStyle(system ? "SYS" : tag));
+                chatPane.setCaretPosition(doc.getLength());
+            } catch (BadLocationException ignored) {
+                // Inserting at doc.getLength() is always a valid offset.
+            }
         }
 
         @Override
         public void onMessage(String sender, String text) {
-            SwingUtilities.invokeLater(() -> appendLog("[From " + sender + "] " + text));
+            SwingUtilities.invokeLater(() -> appendTagLine("IN", sender + ": ", text));
         }
 
         @Override
@@ -240,12 +411,17 @@ public final class ClientUI {
                 String current = (String) recipientBox.getSelectedItem();
                 rosterModel.clear();
                 recipientBox.removeAllItems();
+                int onlineCount = 0;
                 for (Packet.UserStatus user : users) {
+                    if (user.online()) {
+                        onlineCount++;
+                    }
                     rosterModel.addElement(user);
                     if (!user.username().equals(client.getUsername())) {
                         recipientBox.addItem(user.username());
                     }
                 }
+                headerOnlineLabel.setText(onlineCount + " / " + users.size() + " online");
                 if (current != null) {
                     recipientBox.setSelectedItem(current);
                 }
@@ -255,16 +431,22 @@ public final class ClientUI {
         @Override
         public void onFileProgress(String id, String name, long transferred, long total, boolean outgoing) {
             int pct = total > 0 ? (int) ((transferred * 100) / total) : 100;
-            String dir = outgoing ? "Sending" : "Receiving";
-            SwingUtilities.invokeLater(() ->
-                    statusLabel.setText(dir + " " + name + ": " + pct + "% (" + transferred + "/" + total + " B)"));
+            String dir = outgoing ? "Sending " : "Receiving ";
+            SwingUtilities.invokeLater(() -> {
+                statusLabel.setText(dir + name + " (" + transferred + "/" + total + " B)");
+                transferBar.setVisible(true);
+                transferBar.setValue(pct);
+                transferBar.setString(pct + "%");
+            });
         }
 
         @Override
         public void onFileReceived(String sender, Path savedFile, long sizeBytes, String sha256Hex) {
             SwingUtilities.invokeLater(() -> {
-                statusLabel.setText("Received " + savedFile.getFileName());
-                appendLog("[FILE] Received from " + sender + " -> " + savedFile
+                transferBar.setValue(100);
+                transferBar.setString("Verified");
+                statusLabel.setText("Saved " + savedFile.getFileName());
+                appendTagLine("FILE", "[FILE] ", "Received from " + sender + " -> " + savedFile
                         + " (" + sizeBytes + " B, SHA-256: " + sha256Hex.substring(0, 12) + "...)");
             });
         }
@@ -272,39 +454,161 @@ public final class ClientUI {
         @Override
         public void onFileSent(String recipient, Path sourceFile, long sizeBytes, String sha256Hex) {
             SwingUtilities.invokeLater(() -> {
+                transferBar.setValue(100);
+                transferBar.setString("Sent");
                 statusLabel.setText("Sent " + sourceFile.getFileName());
-                appendLog("[FILE] Sent '" + sourceFile.getFileName() + "' to " + recipient
+                appendTagLine("FILE", "[FILE] ", "Sent '" + sourceFile.getFileName() + "' to " + recipient
                         + " (" + sizeBytes + " B, SHA-256: " + sha256Hex.substring(0, 12) + "...)");
             });
         }
 
         @Override
         public void onError(String message) {
-            SwingUtilities.invokeLater(() -> appendLog("[SERVER ERROR] " + message));
+            SwingUtilities.invokeLater(() -> {
+                transferBar.setVisible(false);
+                appendTagLine("ERR", "[SERVER ERROR] ", message);
+            });
         }
 
         @Override
         public void onDisconnect(String reason) {
             SwingUtilities.invokeLater(() -> {
+                headerUserLabel.setForeground(Theme.ACCENT_RED);
                 statusLabel.setText("Disconnected");
-                appendLog("[DISCONNECTED] " + reason);
+                transferBar.setVisible(false);
+                appendTagLine("ERR", "[DISCONNECTED] ", reason);
             });
         }
 
         private static final class RosterRenderer extends DefaultListCellRenderer {
             private static final long serialVersionUID = 1L;
+            private final String selfUsername;
+
+            RosterRenderer(String selfUsername) {
+                this.selfUsername = selfUsername;
+            }
 
             @Override
             public Component getListCellRendererComponent(
                     JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
                 super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+                setBorder(BorderFactory.createEmptyBorder(7, 14, 7, 10));
+                setFont(Theme.UI_BOLD);
                 if (value instanceof Packet.UserStatus status) {
-                    setText((status.online() ? "[ONLINE]  " : "[OFFLINE] ") + status.username());
-                    if (!isSelected) {
-                        setForeground(status.online() ? ONLINE_GREEN : OFFLINE_GRAY);
-                    }
+                    String dot = status.online() ? "●  " : "○  ";
+                    String suffix = status.username().equals(selfUsername) ? " (you)" : "";
+                    setText(dot + status.username() + suffix);
+                    setForeground(status.online() ? Theme.ACCENT_GREEN : Theme.TEXT_MUTED);
+                    setBackground(isSelected ? Theme.BG_SELECT : Theme.BG_DARK);
                 }
                 return this;
+            }
+        }
+    }
+
+    private static final class LoginDialog extends JDialog {
+        private static final long serialVersionUID = 1L;
+
+        private final transient ChatClient.ClientListener listener;
+        private final JTextField hostField = new JTextField(DEFAULT_HOST);
+        private final JTextField portField = new JTextField(String.valueOf(DEFAULT_PORT));
+        private final JTextField userField = new JTextField();
+        private final JPasswordField passField = new JPasswordField();
+        private final JLabel errorLabel = new JLabel(" ");
+
+        transient ChatClient authenticatedClient;
+        String welcomeMessage = "";
+        String endpoint = "";
+
+        LoginDialog(ChatClient.ClientListener listener) {
+            super((JFrame) null, "TeamChat — Sign In", true);
+            this.listener = listener;
+            buildUi();
+        }
+
+        private void buildUi() {
+            setSize(390, 390);
+            setResizable(false);
+            setLocationRelativeTo(null);
+            setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+
+            JPanel root = new JPanel(new GridBagLayout());
+            root.setBackground(Theme.BG_DARKEST);
+            root.setBorder(BorderFactory.createEmptyBorder(22, 26, 22, 26));
+            GridBagConstraints g = new GridBagConstraints();
+            g.fill = GridBagConstraints.HORIZONTAL;
+            g.weightx = 1.0;
+            g.gridx = 0;
+
+            JLabel title = new JLabel("TeamChat");
+            title.setFont(new Font("SansSerif", Font.BOLD, 22));
+            title.setForeground(Theme.TEXT_PRIMARY);
+            g.gridy = 0;
+            g.insets = new Insets(0, 0, 2, 0);
+            root.add(title, g);
+
+            JLabel subtitle = new JLabel("Connect to your Java Instant Messenger server");
+            subtitle.setFont(Theme.UI_FONT);
+            subtitle.setForeground(Theme.TEXT_MUTED);
+            g.gridy = 1;
+            g.insets = new Insets(0, 0, 14, 0);
+            root.add(subtitle, g);
+
+            addLabeledField(root, g, 2, "SERVER HOST", hostField);
+            addLabeledField(root, g, 4, "PORT", portField);
+            addLabeledField(root, g, 6, "USERNAME", userField);
+            addLabeledField(root, g, 8, "PASSWORD", passField);
+
+            errorLabel.setFont(Theme.SMALL_BOLD);
+            errorLabel.setForeground(Theme.ACCENT_RED);
+            g.gridy = 10;
+            g.insets = new Insets(4, 0, 8, 0);
+            root.add(errorLabel, g);
+
+            JButton loginBtn = Theme.createButton("Connect & Sign In", Theme.ACCENT_BLUE);
+            loginBtn.addActionListener(e -> attemptLogin());
+            getRootPane().setDefaultButton(loginBtn);
+            g.gridy = 11;
+            g.insets = new Insets(2, 0, 0, 0);
+            root.add(loginBtn, g);
+
+            setContentPane(root);
+        }
+
+        private void addLabeledField(JPanel root, GridBagConstraints g, int row, String labelText, JTextField field) {
+            JLabel label = new JLabel(labelText);
+            label.setFont(Theme.SMALL_BOLD);
+            label.setForeground(Theme.TEXT_MUTED);
+            g.gridy = row;
+            g.insets = new Insets(4, 0, 2, 0);
+            root.add(label, g);
+
+            Theme.styleField(field);
+            g.gridy = row + 1;
+            g.insets = new Insets(0, 0, 4, 0);
+            root.add(field, g);
+        }
+
+        private void attemptLogin() {
+            String host = hostField.getText().trim();
+            String user = userField.getText().trim();
+            String pass = new String(passField.getPassword());
+            try {
+                int port = Integer.parseInt(portField.getText().trim());
+                ChatClient candidate = new ChatClient(DEFAULT_DOWNLOADS, listener);
+                candidate.connect(host, port);
+                ChatClient.LoginResult result = candidate.login(user, pass);
+                if (!result.success()) {
+                    candidate.disconnect();
+                    errorLabel.setText(result.message());
+                    return;
+                }
+                authenticatedClient = candidate;
+                welcomeMessage = result.message();
+                endpoint = host + ":" + port;
+                dispose();
+            } catch (IOException | NumberFormatException err) {
+                errorLabel.setText("Connection error: " + err.getMessage());
             }
         }
     }

@@ -66,11 +66,12 @@ Every TCP message uses a 5-byte header (`[1-byte opcode][4-byte payloadLength]`)
 - Default server host/port: `127.0.0.1:8080`
 - Pre-seeded accounts in `users.properties`: `alice`, `bob`, `charlie`, `dave`, `eve` (password `123`)
 
-### Swing UI Elements (`ClientUI.SwingWindow`)
-- Login dialog (`JOptionPane`): Server Host, Port, Username, Password fields.
-- Left sidebar (`JList<Packet.UserStatus>`): All registered users with green `[ONLINE]` or gray `[OFFLINE]` badges; clicking a user selects them as the recipient.
-- Center panel: Non-editable timestamped chat log (`JTextArea`) and a bottom status/progress label (`JLabel`).
-- Bottom bar: Recipient dropdown (`JComboBox`), message input (`JTextField`), `Send` button, and `Send File...` button (`JFileChooser`).
+### Swing UI Elements (`ClientUI.SwingWindow` & `ClientUI.LoginDialog`)
+- Theme (`ClientUI.Theme`): Dark slate palette (`BG_DARKEST`, `BG_DARK`, `BG_MAIN`, `BG_SELECT`) with blurple, green, amber, and red accents using the cross-platform look-and-feel.
+- Login window (`LoginDialog`): Dark-mode modal `JDialog` with Server Host, Port, Username, Password fields, inline error label, and Enter-key submission.
+- Top header bar: Shows `TeamChat` title, connected `host:port`, live online user count (`X / Y online`), and logged-in user badge (`● username`).
+- Left sidebar (`JList<Packet.UserStatus>`): Registered users under `DIRECT MESSAGES` with green `●` (online) or gray `○` (offline) indicators and `(you)` marker; clicking a user selects them as the recipient.
+- Center panel: Rich styled `JTextPane` chat log (muted timestamps, blurple outgoing tags, green incoming sender tags, amber `[FILE]` notices, red errors), status bar with a live `JProgressBar`, and bottom input bar (recipient `JComboBox`, message `JTextField`, `Send` and `Send File` buttons).
 
 ### CLI Commands (`ClientUI.CliRunner`, via `--cli`)
 - `/msg <user> <text>` — sends a 1-to-1 message.
@@ -182,15 +183,19 @@ Manages the client TCP connection, background threads, and callbacks.
 - `daemonThread(Runnable task, String name)` — helper to create named daemon threads.
 
 ### `ClientUI.java`
-Entry point that launches either the Swing GUI or the CLI runner.
-- `main(String[] args)` — runs `CliRunner` if `--cli` is passed, otherwise launches `SwingWindow` on the Swing Event Dispatch Thread.
+Entry point that launches either the dark-mode Swing GUI or the CLI runner.
+- `main(String[] args)` — runs `CliRunner` if `--cli` is passed, otherwise applies the cross-platform LAF and launches `SwingWindow` on the Swing Event Dispatch Thread.
+- `applyCrossPlatformLaf()` — sets `UIManager` to the cross-platform look-and-feel so custom dark colors render consistently on Windows and macOS.
 - `timestamp()` — formats the current local time as `[HH:mm:ss] `.
+- **`Theme` (inner class):** Holds dark-slate color constants, fonts, `inputBorder()`, `styleField(...)`, and `createButton(...)`.
+- **`LoginDialog` (inner class, extends `JDialog`):**
+  - `buildUi()`, `addLabeledField(...)`, `attemptLogin()` — renders the dark-mode sign-in window, validates connection/login, displays inline errors, and returns the authenticated `ChatClient`.
 - **`SwingWindow` (inner class, implements `ChatClient.ClientListener`):**
-  - `start()`, `promptAndLogin()`, `tryConnect(...)` — shows the login dialog and connects.
-  - `buildFrame()`, `buildSidebar()`, `selectClickedRecipient()`, `buildCenterPanel()`, `buildBottomBar()` — builds the Swing layout and hooks up listeners.
-  - `onSendMessage()`, `onSendFile()`, `appendLog(String line)` — handles user actions and log scrolling.
+  - `start()`, `initStyles()`, `addStyle(...)` — opens `LoginDialog`, configures `StyledDocument` text styles (`TIME`, `TEXT`, `OUT`, `IN`, `FILE`, `ERR`, `SYS`), and shows the main window.
+  - `buildFrame()`, `buildHeaderBar()`, `buildSidebar()`, `selectClickedRecipient()`, `buildCenterPanel()`, `buildStatusBar()`, `buildInputBar()` — builds the header, roster sidebar, styled chat pane, `JProgressBar` status bar, and input controls.
+  - `onSendMessage()`, `onSendFile()`, `appendTagLine(...)`, `appendStyled(...)` — handles sending text/files and appending colored lines to `JTextPane`.
   - `onMessage(...)`, `onRosterUpdate(...)`, `onFileProgress(...)`, `onFileReceived(...)`, `onFileSent(...)`, `onError(...)`, `onDisconnect(...)` — marshals all network callbacks onto the Swing EDT via `SwingUtilities.invokeLater()`.
-  - `RosterRenderer` — custom `DefaultListCellRenderer` coloring `[ONLINE]` users green and `[OFFLINE]` users gray.
+  - `RosterRenderer` — custom `DefaultListCellRenderer` showing green `●` / gray `○` status dots and `(you)` on the local user.
 - **`CliRunner` (inner class, implements `ChatClient.ClientListener`):**
   - `run()` — reads `--host`, `--port`, `--downloads`, `--user`, `--pass` (or prompts interactively), connects, logs in, and runs `readCommands()`.
   - `readCommands(...)`, `dispatchCommand(...)` — parses `/msg`, `/send`, `/users`, and `/quit`.
