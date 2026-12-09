@@ -9,6 +9,14 @@ A native Java (JDK 17+, zero external dependencies) TCP instant messenger with s
 
 ## Quick Setup on Any Device
 
+### One-Click Windows Setup (`run.bat`)
+Double-click **`run.bat`** (or run `.\run.bat` in a terminal). It automatically:
+1. Checks that **Java JDK 17+** (`javac` + `java`) is installed — and offers a one-key `winget` install or download link if missing.
+2. Compiles all sources into `out/`.
+3. Opens a quick menu to launch the **Client GUI**, **Local Server + Client GUI**, or **Server Only** (or run directly via `run.bat client`, `run.bat local`, `run.bat server`, or `run.bat build`).
+
+---
+
 ### 1. Clone the Repo
 ```bash
 git clone <YOUR_GITHUB_REPO_URL>
