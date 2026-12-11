@@ -4,14 +4,7 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 
-/**
- * Length-prefixed binary framing over TCP.
- *
- * Frame layout: [1-byte opcode][4-byte payloadLength][payload bytes]
- *
- * We use DataInputStream/DataOutputStream instead of BufferedReader.readLine()
- * because binary file chunks can contain newline bytes (0x0A).
- */
+// binary TCP framing: [1B opcode][4B len][payload] (DataStreams avoid newline issues in raw bytes)
 public final class Protocol {
 
     public static final byte OP_LOGIN_REQ = 0x01;
@@ -57,7 +50,7 @@ public final class Protocol {
         }
         byte[] buffer = new byte[length];
         if (length > 0) {
-            // readFully blocks until all bytes arrive, preventing split TCP reads.
+            // wait for full payload so split TCP reads don't break framing
             in.readFully(buffer);
         }
         return new Packet(opcode, buffer);

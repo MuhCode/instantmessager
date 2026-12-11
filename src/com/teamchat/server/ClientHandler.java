@@ -10,10 +10,7 @@ import java.net.Socket;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
 
-/**
- * Runs on its own thread for a single connected client: handles login,
- * PING/PONG keepalives, incoming packet dispatch, and cleanup on disconnect.
- */
+// per-client thread: login, ping/pong, pkt dispatch, disconnect cleanup
 public final class ClientHandler implements Runnable {
 
     private static final int PRE_AUTH_TIMEOUT_MS = 60_000;
@@ -46,7 +43,7 @@ public final class ClientHandler implements Runnable {
         return username;
     }
 
-    // Synchronized so roster broadcasts, chat relays, and PONGs never interleave bytes.
+    // sync writes so roster updates, DMs, and pongs don't mix bytes
     public synchronized void sendPacket(Packet packet) {
         if (!running || socket.isClosed()) {
             return;
@@ -150,7 +147,7 @@ public final class ClientHandler implements Runnable {
         try {
             socket.close();
         } catch (IOException ignored) {
-            // Expected if the socket was already closed during shutdown.
+            // ignore if already closed on shutdown
         }
     }
 }

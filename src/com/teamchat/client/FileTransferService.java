@@ -19,11 +19,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
-/**
- * Streams outgoing and incoming files in 8 KB chunks with SHA-256 verification.
- * Incoming files write to hidden .part temp files first and only move into
- * downloads/ after the final checksum matches.
- */
+// streams files in 8KB chunks w/ SHA-256 checks; writes .part temp file first
 public final class FileTransferService {
 
     private static final HexFormat HEX = HexFormat.of();
@@ -165,7 +161,7 @@ public final class FileTransferService {
         incoming.clear();
     }
 
-    // Strip any directory paths (e.g., ../../) and Windows-illegal filename characters.
+    // strip path traversal (../) and bad Windows filename chars
     public static String sanitizeFileName(String rawName) {
         if (rawName == null || rawName.isBlank()) {
             return "unnamed_file";
@@ -220,12 +216,12 @@ public final class FileTransferService {
         try {
             state.out.close();
         } catch (IOException ignored) {
-            // Stream was already closed.
+            // already closed
         }
         try {
             Files.deleteIfExists(state.partPath);
         } catch (IOException ignored) {
-            // Best-effort cleanup of incomplete .part file.
+            // best-effort temp file cleanup
         }
     }
 

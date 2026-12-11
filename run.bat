@@ -1,7 +1,7 @@
 @echo off
 setlocal
 
-REM Always run from the project root directory (safe even when double-clicked or run as Admin)
+REM stay in repo root even when double-clicked or run as admin
 pushd "%~dp0" || (
     echo [ERROR] Could not switch to project directory: "%~dp0"
     exit /b 1
@@ -16,7 +16,7 @@ if /i "%MODE%"=="--help" goto show_help
 if /i "%MODE%"=="-h" goto show_help
 if "%MODE%"=="/?" goto show_help
 
-REM Collect any extra CLI flags passed after the mode argument (e.g. --port 9000 or --cli ...)
+REM grab extra CLI flags after mode (e.g. --port 9000 or --cli)
 set "EXTRA_ARGS="
 if not "%MODE%"=="" goto collect_args
 goto after_args
@@ -28,7 +28,7 @@ set "EXTRA_ARGS=%EXTRA_ARGS% "%~1""
 goto collect_args
 
 :after_args
-REM Validate known CLI mode early before compiling
+REM check mode arg before compiling
 if not "%MODE%"=="" (
     if /i not "%MODE%"=="client" (
         if /i not "%MODE%"=="server" (
@@ -43,7 +43,7 @@ if not "%MODE%"=="" (
     )
 )
 
-REM Verify project source files are present alongside run.bat
+REM make sure src files exist here
 if not exist "src\com\teamchat\client\ClientUI.java" (
     echo [ERROR] Project source files were not found under "%CD%\src".
     echo         Keep run.bat inside the TeamChat project folder.
@@ -179,19 +179,19 @@ goto exit_error
 set "JAVAC_EXE="
 set "JAVA_EXE="
 
-REM 1. Check JAVA_HOME if set
+REM 1. check JAVA_HOME
 if defined JAVA_HOME (
     for /f "delims=" %%H in ("%JAVA_HOME%") do call :try_javac "%%~H\bin\javac.exe"
 )
 if defined JAVAC_EXE exit /b 0
 
-REM 2. Check all javac.exe entries on PATH
+REM 2. check javac on PATH
 for /f "delims=" %%I in ('where javac 2^>nul') do (
     if not defined JAVAC_EXE call :try_javac "%%~fI"
 )
 if defined JAVAC_EXE exit /b 0
 
-REM 3. Check standard Windows JDK installation locations
+REM 3. scan common Win JDK dirs
 call :scan_jdk_dir "%ProgramFiles%\Eclipse Adoptium"
 if defined JAVAC_EXE exit /b 0
 call :scan_jdk_dir "%ProgramFiles%\Java"

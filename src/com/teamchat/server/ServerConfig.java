@@ -2,10 +2,7 @@ package com.teamchat.server;
 
 import java.nio.file.Path;
 
-/**
- * Server startup settings loaded from CLI flags (--port, --users),
- * environment variables (CHAT_PORT, CHAT_USERS_FILE), or built-in defaults.
- */
+// server cfg from CLI args, env vars, or defaults
 public record ServerConfig(int port, Path usersFile) {
 
     public static final int DEFAULT_PORT = 8080;
@@ -14,7 +11,7 @@ public record ServerConfig(int port, Path usersFile) {
     public static final String ENV_USERS_FILE = "CHAT_USERS_FILE";
 
     public ServerConfig {
-        // Port 0 is allowed here so tests can ask the OS for an ephemeral port.
+        // allow port 0 so OS can pick a free port during tests
         if (port < 0 || port > 65_535) {
             throw new IllegalArgumentException("Port must be between 0 and 65535: " + port);
         }

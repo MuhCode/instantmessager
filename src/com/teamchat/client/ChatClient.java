@@ -16,10 +16,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
-/**
- * TCP client engine: handles login, a background reader thread, a 20-second
- * PING heartbeat to keep NAT mappings open, and async file sending.
- */
+// TCP client: auth, bg listener thread, 20s NAT ping, async file send
 public final class ChatClient {
 
     public record LoginResult(boolean success, String message) {
@@ -86,7 +83,7 @@ public final class ChatClient {
         sendPacket(Packet.chatMsg(username, recipient, text));
     }
 
-    // Runs on a worker thread so large file uploads never freeze the Swing UI.
+    // bg worker thread so big file uploads don't freeze Swing UI
     public void sendFileAsync(Path file, String recipient) {
         fileSendPool.submit(() -> {
             try {
@@ -97,7 +94,7 @@ public final class ChatClient {
         });
     }
 
-    // Synchronized so heartbeats, chat messages, and file chunks never interleave on the wire.
+    // sync writes so pings, DMs, and file chunks don't collide on wire
     public synchronized void sendPacket(Packet packet) throws IOException {
         if (!connected || socket == null || socket.isClosed()) {
             throw new IOException("Client is not connected.");
@@ -112,7 +109,7 @@ public final class ChatClient {
         try {
             sendPacket(Packet.logout());
         } catch (IOException ignored) {
-            // Best-effort logout packet before closing the socket.
+            // try sending logout before closing socket
         }
         closeResources(null);
     }
@@ -161,7 +158,7 @@ public final class ChatClient {
             case Protocol.OP_FILE_END -> fileService.handleFileEnd(packet.decodeFileEnd(), listener);
             case Protocol.OP_ERROR_MSG -> listener.onError(packet.decodeSingleUtf());
             case Protocol.OP_PONG -> {
-                // Keepalive acknowledged by server.
+                // server pong ok
             }
             default -> listener.onError("Unknown packet opcode from server: " + packet.opcode());
         }
@@ -177,7 +174,7 @@ public final class ChatClient {
             try {
                 socket.close();
             } catch (IOException ignored) {
-                // Socket already closing.
+                // already closing
             }
         }
         if (wasConnected && disconnectReason != null) {

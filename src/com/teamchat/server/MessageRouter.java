@@ -6,10 +6,7 @@ import java.io.IOException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
-/**
- * Relays 1-to-1 chat messages and file transfer packets between active clients.
- * Always stamps the authenticated sender name so clients cannot spoof each other.
- */
+// relays 1-on-1 DMs & file pkts; stamps real sender so users can't spoof
 public final class MessageRouter {
 
     private final ConcurrentMap<String, ClientHandler> activeSessions;
@@ -49,7 +46,7 @@ public final class MessageRouter {
             return;
         }
         try {
-            // Overwrite whatever sender string the client sent with their real session username.
+            // replace client sender field with real logged-in username
             Packet stamped = Packet.chatMsg(senderHandler.getUsername(), msg.recipient(), msg.text());
             target.sendPacket(stamped);
         } catch (IllegalArgumentException err) {

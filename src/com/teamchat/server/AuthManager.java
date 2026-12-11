@@ -16,10 +16,7 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.TreeMap;
 
-/**
- * Loads salted SHA-256 credentials from users.properties, checks logins,
- * and builds the sorted presence roster sent to clients.
- */
+// handles salted SHA-256 auth from users.properties + builds online roster pkt
 public final class AuthManager {
 
     private static final int SALT_BYTES = 16;
@@ -39,7 +36,7 @@ public final class AuthManager {
             throw new IOException("Credentials file not found: " + usersFile.toAbsolutePath());
         }
         String content = Files.readString(usersFile, StandardCharsets.UTF_8);
-        // Strip UTF-8 BOM if the file was saved by Windows Notepad or PowerShell 5.1.
+        // strip UTF-8 BOM in case file was edited in Windows Notepad/PS
         if (content.startsWith("\uFEFF")) {
             content = content.substring(1);
         }

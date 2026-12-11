@@ -10,10 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Single wire packet holding an opcode and its encoded payload bytes.
- * Both construction and access defensively clone the byte array so packets stay immutable.
- */
+// immutable wire pkt (clones byte[] on init & read)
 public record Packet(byte opcode, byte[] payload) {
 
     public record LoginRequest(String username, String password) {
@@ -81,7 +78,7 @@ public record Packet(byte opcode, byte[] payload) {
 
     public static Packet chatMsg(String sender, String recipient, String text) {
         String safeText = requireNonNull(text, "text");
-        // Keep well below DataOutputStream.writeUTF's 65,535-byte cap and the 64 KB frame limit.
+        // cap at 16KB to stay under writeUTF and 64KB pkt limits
         if (safeText.getBytes(StandardCharsets.UTF_8).length > Protocol.MAX_CHAT_TEXT_BYTES) {
             throw new IllegalArgumentException("Chat message exceeds 16 KB limit");
         }

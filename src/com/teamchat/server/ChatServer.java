@@ -12,10 +12,7 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/**
- * Multi-threaded TCP relay server. Accepts incoming sockets on a thread pool,
- * tracks online sessions in a ConcurrentHashMap, and broadcasts presence updates.
- */
+// multithreaded TCP server: accepts sockets, tracks sessions, broadcasts roster
 public final class ChatServer {
 
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm:ss");
@@ -78,7 +75,7 @@ public final class ChatServer {
             try {
                 sock.close();
             } catch (IOException ignored) {
-                // Closing the accept socket wakes up acceptLoop so it exits cleanly.
+                // closing serverSocket unblocks acceptLoop to exit
             }
         }
         for (ClientHandler handler : activeSessions.values()) {

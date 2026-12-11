@@ -49,10 +49,7 @@ import javax.swing.text.Style;
 import javax.swing.text.StyleConstants;
 import javax.swing.text.StyledDocument;
 
-/**
- * Client launcher. Opens the dark-mode Swing desktop GUI by default, or runs
- * in terminal mode when passed --cli (useful for quick local/headless tests).
- */
+// client entry point: dark Swing GUI by default, or --cli for terminal mode
 public final class ClientUI {
 
     private static final String DEFAULT_HOST = "127.0.0.1";
@@ -74,13 +71,13 @@ public final class ClientUI {
         });
     }
 
-    // Cross-platform Metal LAF lets custom dark button/bar colors render consistently on Windows & macOS.
+    // use cross-platform LAF so custom dark colors work on Win & macOS
     private static void applyCrossPlatformLaf() {
         try {
             UIManager.setLookAndFeel(UIManager.getCrossPlatformLookAndFeelClassName());
         } catch (ClassNotFoundException | InstantiationException
                 | IllegalAccessException | UnsupportedLookAndFeelException ignored) {
-            // Fall back to default look-and-feel if unavailable.
+            // fallback to default LAF
         }
     }
 
@@ -385,7 +382,7 @@ public final class ClientUI {
                 doc.insertString(doc.getLength(), body + "\n", doc.getStyle("TEXT"));
                 chatPane.setCaretPosition(doc.getLength());
             } catch (BadLocationException ignored) {
-                // Inserting at doc.getLength() is always a valid offset.
+                // end offset is always valid
             }
         }
 
@@ -396,7 +393,7 @@ public final class ClientUI {
                 doc.insertString(doc.getLength(), text + "\n", doc.getStyle(system ? "SYS" : tag));
                 chatPane.setCaretPosition(doc.getLength());
             } catch (BadLocationException ignored) {
-                // Inserting at doc.getLength() is always a valid offset.
+                // end offset is always valid
             }
         }
 
